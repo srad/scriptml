@@ -1,0 +1,1 @@
+println (readFileUtf8 "README.md")

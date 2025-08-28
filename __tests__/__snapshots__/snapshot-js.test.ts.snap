@@ -1,0 +1,5 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`JS emission snapshots if / binops / concat 1`] = `"((((Number(1)===Number(1))?1:0)) ? ((String("ok")+String("!"))) : ("nope"))"`;
+
+exports[`JS emission snapshots simple lambda + app 1`] = `"(()=>{ const id=((x)=>x); return id(((0)+1)); })()"`;

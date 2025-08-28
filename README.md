@@ -1,4 +1,6 @@
-# ScriptML (𝝈MΓ) 📝
+# ScriptML (𝝈MΓ)
+
+<img width="124" height="124" alt="logo1" src="https://github.com/user-attachments/assets/e1e6d32e-c499-4cd7-97c3-40bc33858357" />
 
 A small experimental **ML-like functional language** with **dependent types**, compiled to **JavaScript**.  
 

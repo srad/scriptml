@@ -12,6 +12,7 @@ ScriptML is a research project and toy compiler, written in TypeScript, that exp
 - **Recursion and totality checks**  
 - **Dependent function types (Π-types)**  
 - **IO via embedded thunks** that lower to JS functions  
+- **Modules and imports** with qualified names and `open`
 
 The compiler emits either standalone JavaScript or directly evaluates programs.
 
@@ -46,7 +47,7 @@ npm test
 
 ## Language overview
 
-ScriptML has a **typed λ-calculus core** with Nats, Lists, user ADTs, and IO.
+ScriptML has a **typed λ-calculus core** with Nats, Lists, user ADTs, IO, and now **modules**.
 
 ### Basic expressions
 
@@ -116,6 +117,48 @@ in
 length [zero, succ zero, succ (succ zero)]
 ```
 
+---
+
+### Modules
+
+ScriptML supports a lightweight module system.
+
+* A file can begin with `module <Name>` (optional; defaults to the filename).
+* Import another file with `import "path/to/file.sml" as Alias`.
+* Use qualified names like `Math.add`.
+* Use `open <Module>` to bring a module’s values into scope without qualification.
+
+Example module:
+
+```ocaml
+module Math
+
+val add = fun (a: _) -> fun (b: _) -> a + b;
+val sub = fun (a: _) -> fun (b: _) -> a - b;
+```
+
+Use it:
+
+```ocaml
+import "std/math.sml" as Math
+
+println ("3 + 4 = " ^ Math.add 3 4)
+```
+
+Or with `open`:
+
+```ocaml
+import "std/math.sml" as Math
+open Math
+
+println ("3 - 4 = " ^ sub 3 4)
+```
+
+All `val` and `type` decls in a module are exported by default.
+`open` is just syntactic sugar for creating local aliases.
+
+---
+
 ### IO
 
 IO is modeled with thunks (`() => value`) and `bind` / `pure`:
@@ -144,9 +187,14 @@ Builtins provided via `__io`:
 A simplified EBNF for ScriptML:
 
 ```
-program   ::= { decl } term
+program   ::= [ "module" Ident ] { import | decl } [ term ]
+
+import    ::= "import" Str "as" Ident
+            | "open" Ident
 
 decl      ::= "type" Ident { Ident } "=" ctor { "|" ctor }
+            | "val" Ident "=" term ";"
+
 ctor      ::= Ident [ "of" type { "," type } ]
 
 term      ::= let | fun | if | match | expr
@@ -163,6 +211,7 @@ pattern   ::= "zero"
 
 expr      ::= expr atom | atom
 atom      ::= Ident
+            | Ident "." Ident     // qualified variable
             | Int
             | Str
             | "zero"
@@ -172,6 +221,7 @@ atom      ::= Ident
 
 type      ::= type "->" type
             | "Nat"
+            | "Unit"
             | Ident
             | Ident type
             | "(" type ")"
@@ -244,7 +294,7 @@ play 21
   * `lexer.ts`
   * `parser.ts` (Pratt parser)
   * `elab_emit.ts` (elaboration + JS codegen)
-  * `compiler.ts` (top-level driver)
+  * `compiler.ts` (top-level driver, import/module loader)
 * Tests in `__tests__`, goldens in `tests/fixtures`
 
 ---

@@ -1,5 +1,4 @@
 // --- compile(): glue lex + parse + elab + emit + run ---
-// Adds a minimal module system with import/open hoisting.
 // - compile(source, mode): single-string compile (no imports)
 // - compileFile(entryPath, mode): loads imports recursively, hoists decls, compiles
 
@@ -9,224 +8,12 @@ import { lex } from "./lexer";
 import { Parser } from "./parser";
 import { elabProgram, emitExpr } from "./elab_emit";
 import type { Decl, Program } from "./ast";
+import { bundleStandaloneJS, runInProcess } from "./emitter";
 
 export type Mode = "run" | "js" | "js-expr" | "js-factory";
 
 /* =========================================================================================
- * Shared emission helpers (unchanged semantics)
- * =======================================================================================*/
-
-function bundleStandaloneJS(jsExpr: string): string {
-  return `(function(){
-  const fs = require('fs'), process = require('process');
-
-  // ---- line-buffered stdin, TTY-safe (retries on EAGAIN) ----
-  let __inBuf = "";
-  let __inIdx = 0;
-  let __eof = false;
-  const __isTTY = !!(process.stdin && process.stdin.isTTY);
-
-  function __readMoreTTY() {
-    const buf = Buffer.alloc(1024);
-    for (;;) {
-      try {
-        const n = fs.readSync(0, buf, 0, buf.length, null);
-        if (n > 0) {
-          __inBuf += buf.toString('utf8', 0, n);
-        }
-        return;
-      } catch (e) {
-        if (e && e.code === 'EAGAIN') { continue; }
-        throw e;
-      }
-    }
-  }
-
-  function __readAllPipedOnce() {
-    if (!__eof) {
-      try {
-        const chunk = fs.readFileSync(0, 'utf8');
-        if (chunk) __inBuf += chunk;
-      } catch {}
-      __eof = true;
-    }
-  }
-
-  function __readLine() {
-    for (;;) {
-      const nl = __inBuf.indexOf('\\n', __inIdx);
-      if (nl >= 0) {
-        const line = __inBuf.slice(__inIdx, nl);
-        __inIdx = nl + 1;
-        return line;
-      }
-      const before = __inBuf.length;
-      if (__isTTY) {
-        __readMoreTTY();
-        if (__inBuf.length === before) { continue; }
-      } else {
-        __readAllPipedOnce();
-        if (__eof) {
-          if (__inIdx < __inBuf.length) {
-            const nl2 = __inBuf.indexOf('\\n', __inIdx);
-            if (nl2 >= 0) { continue; } // still have a newline; loop to slice one line
-            const tail = __inBuf.slice(__inIdx);
-            __inIdx = __inBuf.length;
-            return tail;
-          }
-          return "";
-        }
-      }
-    }
-  }
-
-  // ---------- ScriptML runtime ----------
-  const __io = {
-    pure: (x) => () => x,
-    bind: (m) => (k) => () => {
-      const mv = (typeof m === 'function') ? m() : m;
-      const r  = k(mv);
-      return (typeof r === 'function') ? r() : r;
-    },
-    println: (x) => () => { process.stdout.write(String(x) + "\\n"); return undefined; },
-    promptYesNo: (msg) => () => {
-      process.stdout.write(String(msg) + "\\n");
-      const line = __readLine().trim();
-      return (/^\\s*y/i.test(line) ? 1 : 0);
-    },
-    readFileUtf8: (p) => fs.readFileSync(p, 'utf8'),
-    writeFileUtf8: (p, txt) => { fs.writeFileSync(p, txt); return undefined; },
-    readStdinUtf8: () => {
-      if (!__isTTY) __readAllPipedOnce();
-      const rest = __inBuf.slice(__inIdx);
-      __inIdx = __inBuf.length;
-      return rest;
-    },
-    readLine: () => __readLine(),
-    args: process.argv.slice(2),
-    isYes: (s) => (/^\\s*y/i.test(String(s)) ? 1 : 0),
-  };
-
-  // ---------- Program ----------
-  const __res = (${jsExpr});
-
-  // Auto-run IO thunks; print non-undefined results (Unit is erased)
-  if (typeof __res === 'function') {
-    const v = __res();
-    if (v !== undefined) process.stdout.write(String(v) + "\\n");
-    return v;
-  } else {
-    if (__res !== undefined) process.stdout.write(String(__res) + "\\n");
-    return __res;
-  }
-})();\n`;
-}
-
-function runInProcess(jsExpr: string) {
-  const runner = new Function(
-    "fs", "process",
-    `
-    // ---- line-buffered stdin, TTY-safe (retries on EAGAIN) ----
-    let __inBuf = "";
-    let __inIdx = 0;
-    let __eof = false;
-    const __isTTY = !!(process.stdin && process.stdin.isTTY);
-
-    function __readMoreTTY() {
-      const buf = Buffer.alloc(1024);
-      for (;;) {
-        try {
-          const n = fs.readSync(0, buf, 0, buf.length, null);
-          if (n > 0) {
-            __inBuf += buf.toString('utf8', 0, n);
-          }
-          return;
-        } catch (e) {
-          if (e && e.code === 'EAGAIN') { continue; }
-          throw e;
-        }
-      }
-    }
-
-    function __readAllPipedOnce() {
-      if (!__eof) {
-        try {
-          const chunk = fs.readFileSync(0, 'utf8');
-          if (chunk) __inBuf += chunk;
-        } catch {}
-        __eof = true;
-      }
-    }
-
-    function __readLine() {
-      for (;;) {
-        const nl = __inBuf.indexOf('\\n', __inIdx);
-        if (nl >= 0) {
-          const line = __inBuf.slice(__inIdx, nl);
-          __inIdx = nl + 1;
-          return line;
-        }
-        const before = __inBuf.length;
-        if (__isTTY) {
-          __readMoreTTY();
-          if (__inBuf.length === before) { continue; }
-        } else {
-          __readAllPipedOnce();
-          if (__eof) {
-            if (__inIdx < __inBuf.length) {
-              const nl2 = __inBuf.indexOf('\\n', __inIdx);
-              if (nl2 >= 0) { continue; }
-              const tail = __inBuf.slice(__inIdx);
-              __inIdx = __inBuf.length;
-              return tail;
-            }
-            return "";
-          }
-        }
-      }
-    }
-
-    const __io = {
-      pure: (x) => () => x,
-      bind: (m) => (k) => () => {
-        const mv = (typeof m === 'function') ? m() : m;
-        const r  = k(mv);
-        return (typeof r === 'function') ? r() : r;
-      },
-      println: (x) => () => { process.stdout.write(String(x) + "\\n"); return undefined; },
-      promptYesNo: (msg) => () => {
-        process.stdout.write(String(msg) + "\\n");
-        const line = __readLine().trim();
-        return (/^\\s*y/i.test(line) ? 1 : 0);
-      },
-      readFileUtf8: (p) => fs.readFileSync(p, "utf8"),
-      writeFileUtf8: (p, txt) => { fs.writeFileSync(p, txt); return undefined; },
-      readStdinUtf8: () => {
-        if (!__isTTY) __readAllPipedOnce();
-        const rest = __inBuf.slice(__inIdx);
-        __inIdx = __inBuf.length;
-        return rest;
-      },
-      readLine: () => __readLine(),
-      args: process.argv.slice(2),
-      isYes: (s) => (/^\\s*y/i.test(String(s)) ? 1 : 0),
-    };
-
-    const __res = (${jsExpr});
-    if (typeof __res === "function") {
-      const v = __res();
-      return v; // run-mode: return value; do not auto-print
-    } else {
-      return __res;
-    }
-    `
-  );
-  // @ts-ignore
-  return runner(require("fs"), process);
-}
-
-/* =========================================================================================
- * Single-source compile (unchanged API)
+ * Single-source compile
  * =======================================================================================*/
 
 export function compile(source: string, mode: Mode) {
@@ -249,7 +36,7 @@ export function compile(source: string, mode: Mode) {
 }
 
 /* =========================================================================================
- * NEW: Module system (import/open) – compile from an entry FILE
+ * Module system (import/open) – compile from an entry FILE
  * - import "<path>.sml" [as Alias]
  * - open ModuleName
  * - module ModuleName            (optional; defaults to basename)
@@ -320,29 +107,25 @@ export function compileFile(entryPath: string, mode: Mode) {
   const entry = load(entryAbs);
 
   // 2) Compose a single Program:
-  //    hoisted(imported decls) + open-aliases + entry.decls(without Import) ; main=entry.main||unit
   const allMods = Array.from(loadedByPath.values());
 
-// helper to match elab_emit.ts
   const mangle = (mod: string, name: string) => `__${mod}$${name}`;
 
-// ...
   const hoisted: Decl[] = [];
   for (const m of allMods) {
     if (m === entry) continue;
 
-    // 1) Hoist the module's original decls (Val/TypeDecl)
+    // Hoist the module's decls, but *rename* each Val to its mangled name
     for (const d of m.program.decls) {
-      if (d.d === "Val" || d.d === "TypeDecl") hoisted.push(d);
-    }
-
-    // 2) Hoist BRIDGES for each exported val:  val __Mod$add = add;
-    for (const v of m.exports.vals) {
-      hoisted.push({
-        d: "Val",
-        name: mangle(m.name, v),
-        expr: { t: "Var", name: v },  // refer to the just-hoisted original
-      } as any);
+      if (d.d === "TypeDecl") {
+        hoisted.push(d);
+      } else if (d.d === "Val") {
+        hoisted.push({
+          d: "Val",
+          name: mangle(m.name, d.name),
+          expr: d.expr,
+        } as any);
+      }
     }
   }
 
@@ -350,14 +133,14 @@ export function compileFile(entryPath: string, mode: Mode) {
   const openAliases: Decl[] = [];
   for (const d of entry.program.decls) {
     if (d.d === "Import" && d.open) {
-      const modName = d.as || d.path; // parser should set as=name on open; fallback to path
+      const modName = d.as || d.path; // parser sets as=name on open
       const target = modulesByName.get(modName);
       if (!target) throw new Error(`open ${modName}: module not found`);
       for (const v of target.exports.vals) {
         openAliases.push({
           d: "Val",
           name: v,
-          expr: { t: "QVar", mod: modName, name: v } as any, // STerm.QVar
+          expr: { t: "QVar", mod: modName, name: v } as any,
         });
       }
     }

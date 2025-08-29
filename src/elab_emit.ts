@@ -24,7 +24,7 @@ function primeEnv(env: Env, p: Program) {
   // modules: in our composed program, openAliases were generated, and hoisted
   // imports were flattened. For QVar(M,x) we want to resolve to global `x`:
   // build a conservative map using hoisted names
-  // (Optional: if you carried explicit per-module export sets, fill them here.)
+  // (Optional: if carried explicit per-module export sets, fill them here.)
 }
 
 // ---------- Program elaboration ----------

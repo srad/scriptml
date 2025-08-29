@@ -1,5 +1,5 @@
 import {Tok, Token} from "./lexer";
-import {ADTCase, BinOp, Decl, Program, SType, STerm} from "./ast";
+import { ADTCase, BinOp, Decl, Program, SType, STerm, ImportDecl, ValDecl } from "./ast";
 
 // This is a Pratt Parser
 export class Parser {
@@ -50,10 +50,62 @@ export class Parser {
 
   // ------------- program & decls -------------
   parseProgram(): Program {
+    // optional: module <Ident>
+    let moduleName = "Main";
+    if (this.at(Tok.Module)) {
+      this.eat(Tok.Module);
+      moduleName = this.eat(Tok.Ident).s;
+    }
+
     const decls: Decl[] = [];
-    while (this.at(Tok.TypeDecl)) decls.push(this.parseDecl());
-    const main = this.parseTerm();
-    return {decls, main};
+    // zero or more imports/opens/decls
+    while (true) {
+      if (this.at(Tok.Import)) { decls.push(this.parseImport()); continue; }
+      if (this.at(Tok.Open))   { decls.push(this.parseOpen()); continue; }
+      if (this.at(Tok.Val))    { decls.push(this.parseVal()); continue; }
+      if (this.at(Tok.TypeDecl)) { decls.push(this.parseDecl()); continue; }
+      break;
+    }
+
+    // optional main expression; if omitted, runner will use `unit`
+    const main = this.at(Tok.EOF) ? undefined : this.parseTerm();
+    return { moduleName, decls, main };
+  }
+
+  parseImport(): ImportDecl {
+    this.eat(Tok.Import);
+    let path = "";
+    if (this.at(Tok.Str)) path = this.eat(Tok.Str).s;
+    else throw new Error(`import expects string literal path`);
+    let as: string | undefined;
+    if (this.at(Tok.As)) { this.eat(Tok.As); as = this.eat(Tok.Ident).s; }
+    return { d: "Import", path, as };
+  }
+  parseOpen(): ImportDecl {
+    this.eat(Tok.Open);
+    const name = this.eat(Tok.Ident).s;
+    // represent open as import with alias & open flag; resolve during linking
+    return { d: "Import", path: name, as: name, open: true };
+  }
+  parseVal(): ValDecl {
+    this.eat(Tok.Val);
+    const name = this.eat(Tok.Ident).s;
+    this.eat(Tok.Eq);
+    const expr = this.parseTerm();
+    // optional semicolon
+    this.opt(Tok.Semi);
+    return { d: "Val", name, expr };
+  }
+
+  // Ident or Mod.Ident
+  private parseVarOrQVar(): STerm {
+    const modOrName = this.eat(Tok.Ident).s;
+    if (this.at(Tok.Dot)) {
+      this.eat(Tok.Dot);
+      const name = this.eat(Tok.Ident).s;
+      return { t: "QVar", mod: modOrName, name };
+    }
+    return { t: "Var", name: modOrName };
   }
 
   parseDecl(): Decl {
@@ -115,65 +167,65 @@ export class Parser {
   // 80: application (juxtaposition, left-assoc)
   private lbp(tok: Tok): number {
     switch (tok) {
-      case Tok.OrOr:
-        return 10;
-      case Tok.AndAnd:
-        return 20;
-      case Tok.Eq:     // '=' as equality in expressions
-      case Tok.EqEq:
-      case Tok.Neq:
-        return 30;
-      case Tok.Lt:
-      case Tok.Le:
-      case Tok.Gt:
-      case Tok.Ge:
-        return 40;
-      case Tok.Plus:
-      case Tok.Minus:
-      case Tok.Caret:
-        return 50;
-      case Tok.Star:
-      case Tok.Slash:
-      case Tok.Percent:
-        return 60;
-      default:
-        return -1; // not an infix op
+    case Tok.OrOr:
+      return 10;
+    case Tok.AndAnd:
+      return 20;
+    case Tok.Eq:     // '=' as equality in expressions
+    case Tok.EqEq:
+    case Tok.Neq:
+      return 30;
+    case Tok.Lt:
+    case Tok.Le:
+    case Tok.Gt:
+    case Tok.Ge:
+      return 40;
+    case Tok.Plus:
+    case Tok.Minus:
+    case Tok.Caret:
+      return 50;
+    case Tok.Star:
+    case Tok.Slash:
+    case Tok.Percent:
+      return 60;
+    default:
+      return -1; // not an infix op
     }
   }
 
   private tokToOp(tok: Tok): BinOp | null {
     switch (tok) {
-      case Tok.OrOr:
-        return "||";
-      case Tok.AndAnd:
-        return "&&";
-      case Tok.Eq:
-      case Tok.EqEq:
-        return "=";
-      case Tok.Neq:
-        return "!=";
-      case Tok.Lt:
-        return "<";
-      case Tok.Le:
-        return "<=";
-      case Tok.Gt:
-        return ">";
-      case Tok.Ge:
-        return ">=";
-      case Tok.Plus:
-        return "+";
-      case Tok.Minus:
-        return "-";
-      case Tok.Caret:
-        return "^";
-      case Tok.Star:
-        return "*";
-      case Tok.Slash:
-        return "/";
-      case Tok.Percent:
-        return "%";
-      default:
-        return null;
+    case Tok.OrOr:
+      return "||";
+    case Tok.AndAnd:
+      return "&&";
+    case Tok.Eq:
+    case Tok.EqEq:
+      return "=";
+    case Tok.Neq:
+      return "!=";
+    case Tok.Lt:
+      return "<";
+    case Tok.Le:
+      return "<=";
+    case Tok.Gt:
+      return ">";
+    case Tok.Ge:
+      return ">=";
+    case Tok.Plus:
+      return "+";
+    case Tok.Minus:
+      return "-";
+    case Tok.Caret:
+      return "^";
+    case Tok.Star:
+      return "*";
+    case Tok.Slash:
+      return "/";
+    case Tok.Percent:
+      return "%";
+    default:
+      return null;
     }
   }
 
@@ -299,10 +351,9 @@ export class Parser {
       const rhs = this.parseExpr(70); // tighter than * / %
       left = {t: "BinOp", op: "-", left: {t: "Int", value: 0}, right: rhs};
     }
-    // variable
+    // variable or qualified variable
     else if (this.at(Tok.Ident)) {
-      const n = this.eat(Tok.Ident).s;
-      left = {t: "Var", name: n};
+      left = this.parseVarOrQVar();  // <-- FIX: handle Mod.Ident here
     } else {
       throw new Error("term expected");
     }

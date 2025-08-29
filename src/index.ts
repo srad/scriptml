@@ -1,5 +1,5 @@
 import * as fs from "fs";
-import {compile, Mode} from "./compiler";
+import { compile, compileFile, Mode } from "./compiler";
 
 function main() {
   const mode = (process.argv[2] as Mode) || undefined;
@@ -18,7 +18,7 @@ function main() {
   }
 
   const src = fs.readFileSync(file, "utf8");
-  const out = compile(src, mode);
+  const out = compileFile(file, mode);
   process.stdout.write(String(out));
 }
 

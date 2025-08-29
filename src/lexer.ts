@@ -9,6 +9,7 @@ export enum Tok {
   // keywords
   Let, In, Fun, Match, With, Zero, Succ, Nat, Unit, TypeDecl, Of, Underscore,
   If, Then, Else,
+  Module, Import, As, Open, Val, Dot, StringLit,
   EOF
 }
 
@@ -17,6 +18,11 @@ export const KW: Record<string, Tok> = {
   zero: Tok.Zero, succ: Tok.Succ, Nat: Tok.Nat, Unit: Tok.Unit, type: Tok.TypeDecl, of: Tok.Of,
   _: Tok.Underscore,
   if: Tok.If, then: Tok.Then, else: Tok.Else,
+  module: Tok.Module,
+  import: Tok.Import,
+  as: Tok.As,
+  open: Tok.Open,
+  val: Tok.Val,
 };
 
 export type Token = { k: Tok; s: string; pos: number };
@@ -143,7 +149,8 @@ export function lex(src: string): Token[] {
       "(": Tok.LParen, ")": Tok.RParen, "[": Tok.LBracket, "]": Tok.RBracket,
       ",": Tok.Comma, ";": Tok.Semi, ":": Tok.Colon, "|": Tok.Bar, "=": Tok.Eq,
       "^": Tok.Caret, "+": Tok.Plus, "-": Tok.Minus, "*": Tok.Star, "/": Tok.Slash,
-      "%": Tok.Percent, "<": Tok.Lt, ">": Tok.Gt
+      "%": Tok.Percent, "<": Tok.Lt, ">": Tok.Gt,
+      ".": Tok.Dot,
     };
     const k = singles[c];
     if (k !== undefined) {
